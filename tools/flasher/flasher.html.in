@@ -137,6 +137,16 @@ __SEA5__
 <script>
 /* Keep the screen on while writing: a phone that sleeps mid-update stops
  * serving the FM-1, which then waits in update mode until Install is pressed again. */
+/* The FM-1's own update status (capability record): state, last update
+ * error and running build. Shown for diagnosis; '' if it can't be read. */
+async function deviceStatus(link) {
+  try {
+    const d = await link.query(49);
+    if (!d || d.length !== 47) return '';
+    const hex = Array.from(d.subarray(14, 46), b => b.toString(16).padStart(2, '0')).join('');
+    return 'FM-1 update status: state ' + d[6] + ', last error ' + d[46] + ', loader type ' + d[7] + ', build ' + hex.slice(0, 12) + '.';
+  } catch (e) { return ''; }
+}
 const FEATURES = __FEATURES__;   /* the plain test page turns these off */
 let wake = null;
 async function stayAwake(on) {
@@ -289,7 +299,8 @@ async function doConnect() {
       enable('s3', false); return;
     }
     if (connected.same) { say('m2', 'This FM-1 already runs exactly this build. Nothing to install.', 'ok'); return; }
-    say('m2', 'Connected: ' + connected.identity + (connected.resume ? ' (update loader — ready to resume)' : '') + '.', 'ok');
+    const status = connected.resume ? '' : await deviceStatus(updater.link);
+    say('m2', 'Connected: ' + connected.identity + (connected.resume ? ' (update loader — ready to resume)' : '') + '. ' + status, 'ok');
     enable('s3', true); checkAcks();
   } catch (err) {
     say('m2', err.name === 'SecurityError' || err.name === 'NotAllowedError' ? 'MIDI access was blocked. Allow MIDI devices (with system exclusive) for this page in the browser’s site settings.' : en(err.message), 'bad');
@@ -404,7 +415,7 @@ $('flash').addEventListener('click', async () => {
     lastPhase = '';
     connected = null; $('connect').disabled = false;
     // Look once more and tell the person which recovery path applies.
-    let seen = null;
+    let seen = null, after = '';
     /* The FM-1 may still be restarting: keep looking for 10 s, with a fresh
      * MIDI access each time (Android lists new devices only in a new one). */
     try { await updater.disconnect(); } catch (e) {}
@@ -413,14 +424,15 @@ $('flash').addEventListener('click', async () => {
       try {
         const fresh = await navigator.requestMIDIAccess({ sysex: true }).catch(() => null);
         if (fresh) { access = fresh; updater.access = fresh; }
-        const d = await updater.discover(true); if (d) { seen = d.identity; await d.link.close(); }
+        const d = await updater.discover(true);
+        if (d) { seen = d.identity; if (!/^ota-/i.test(seen)) after = await deviceStatus(d.link); await d.link.close(); }
       } catch (e) {}
     }
     const ports = (updater.diagnostics && updater.diagnostics.inputs || []).join(', ') || 'none';
     if (seen && /^ota-/i.test(seen)) {
       say('m4', why + ' The FM-1 is in update mode and waiting (it shows as ' + seen + '). Leave it plugged in, press Connect over USB, then Install: the update continues from here.', 'warn');
     } else if (seen) {
-      say('m4', why + ' Nothing was changed: the FM-1 is still running ' + seen + '. Press Connect over USB and try again. If it keeps returning to its old firmware, turn off Bluetooth on any phone or computer paired with it and make sure this computer is not playing sound through the FM-1, then try again straight away. (On Beetroot Tempura 1.0 also set GLO → BLUETOOTH, K2 BT AUDIO, to OFF.)', 'bad');
+      say('m4', why + ' ' + after + ' Nothing was changed: the FM-1 is still running ' + seen + '. Press Connect over USB and try again. If it keeps returning to its old firmware, turn off Bluetooth on any phone or computer paired with it and make sure this computer is not playing sound through the FM-1, then try again straight away. (On Beetroot Tempura 1.0 also set GLO → BLUETOOTH, K2 BT AUDIO, to OFF.)', 'bad');
     } else {
       say('m4', why + ' The FM-1 is not visible over USB right now (MIDI ports seen: ' + ports + '). Leave it plugged in for a minute, then press Connect. If its screen stays dark and nothing appears, unplug it, plug it back in and press Connect with "replace other firmware" ticked.', 'bad');
     }
