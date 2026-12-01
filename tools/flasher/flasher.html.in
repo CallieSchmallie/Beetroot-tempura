@@ -90,6 +90,7 @@ label.check input{margin-top:3px;accent-color:var(--beet)}
 
 <section class="step off" id="s2">
   <h2><b>2</b> Connect the FM-1</h2>
+  <p class="tip"><b>Start the FM-1 in safe mode first:</b> switch it off, then hold <b>HOME</b> while switching it on until the screen says <b>SAFE MODE</b>. With Beetroot Tempura's sound and Bluetooth running, the FM-1 can be too short of memory to start its update loader and simply restarts. (Not needed on FM1 Open or stock firmware.)</p>
   <p>Plug the FM-1 into this computer with a USB data cable and switch it on. Close other MIDI apps and any other workbench tabs.</p>
   <div class="row"><button id="connect" type="button">Connect over USB</button></div>
   <label class="check" id="forcebox" hidden><input id="force" type="checkbox">The FM-1 runs other firmware (stock V15 or a community build). I want to replace it.</label>
@@ -229,7 +230,7 @@ const en = text => { text = String(text || ''); for (const k in EN) if (text.sta
 const say = (id, text, kind = '') => { const el = $(id); el.textContent = text; el.className = 'msg ' + kind; };
 const enable = (id, on) => $(id).classList.toggle('off', !on);
 
-let pkg = null, updater = null, access = null, connected = null, refresher = null, lastPhase = '';
+let pkg = null, updater = null, access = null, connected = null, refresher = null, lastPhase = '', waitTimer = null;
 
 $('support').textContent = !W ? 'The updater code failed to load.' :
   !navigator.requestMIDIAccess ? 'This browser has no Web MIDI. Use desktop Chrome or Edge, or Chrome on Android with a USB-OTG cable.' :
@@ -282,7 +283,18 @@ async function doConnect() {
     access = access || await navigator.requestMIDIAccess({ sysex: true });
     if (updater) await updater.disconnect().catch(() => {});
     // Give the FM-1 two minutes to come back after each restart (default 40 s).
-    updater = new W.Updater(access, pkg, (phase, pct) => { lastPhase = en(phase) + ' · ' + pct + '%'; say('m4', en(phase) + (pct < 100 ? ' · ' + pct + '%' : ''), pct >= 100 ? 'ok' : ''); $('bar').style.width = pct + '%'; }, { reconnect: 120000 });
+    updater = new W.Updater(access, pkg, (phase, pct) => {
+      lastPhase = en(phase) + ' · ' + pct + '%';
+      clearInterval(waitTimer); waitTimer = null;
+      const base = en(phase) + (pct < 100 ? ' · ' + pct + '%' : '');
+      say('m4', base, pct >= 100 ? 'ok' : ''); $('bar').style.width = pct + '%';
+      if (/Waiting for the FM-1|reconnect/i.test(base)) {
+        /* The FM-1 restarts into its update loader with a dark screen and shows
+         * up as a new USB device; this can take up to two minutes. */
+        const t0 = Date.now();
+        waitTimer = setInterval(() => say('m4', base + ' — ' + Math.round((Date.now() - t0) / 1000) + ' s. The FM-1\'s screen stays dark in update mode: this is normal. Leave it plugged in; the page waits up to 2 minutes.', ''), 1000);
+      }
+    }, { reconnect: 120000 });
     /* Chrome on Android often doesn't list a USB device that appears while the
      * page is open, such as the FM-1 restarting into its update loader. A fresh
      * MIDI access lets the updater find it again, but asking for one resets an
@@ -436,7 +448,7 @@ $('flash').addEventListener('click', async () => {
     } else {
       say('m4', why + ' The FM-1 is not visible over USB right now (MIDI ports seen: ' + ports + '). Leave it plugged in for a minute, then press Connect. If its screen stays dark and nothing appears, unplug it, plug it back in and press Connect with "replace other firmware" ticked.', 'bad');
     }
-  } finally { clearInterval(refresher); refresher = null; window.onbeforeunload = null; stayAwake(false); $('files').disabled = false; $('connect').disabled = false; }
+  } finally { clearInterval(waitTimer); waitTimer = null; clearInterval(refresher); refresher = null; window.onbeforeunload = null; stayAwake(false); $('files').disabled = false; $('connect').disabled = false; }
 });
 })();
 </script>
