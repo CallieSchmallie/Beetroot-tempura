@@ -292,7 +292,7 @@ async function doConnect() {
         /* The FM-1 restarts into its update loader with a dark screen and shows
          * up as a new USB device; this can take up to two minutes. */
         const t0 = Date.now();
-        waitTimer = setInterval(() => say('m4', base + ' — ' + Math.round((Date.now() - t0) / 1000) + ' s. The FM-1\'s screen stays dark in update mode: this is normal. Leave it plugged in; the page waits up to 2 minutes.', ''), 1000);
+        waitTimer = setInterval(() => say('m4', base + ' — ' + Math.round((Date.now() - t0) / 1000) + ' s. The FM-1\'s screen stays dark meanwhile: this is normal. Leave it plugged in; the page waits up to 2 minutes.', ''), 1000);
       }
     }, { reconnect: 120000 });
     /* Chrome on Android often doesn't list a USB device that appears while the
@@ -422,6 +422,7 @@ $('flash').addEventListener('click', async () => {
     $('bar').style.width = '100%';
     say('m4', 'Done. Beetroot Tempura is installed and verified. The FM-1 restarts into the canvas.', 'ok');
   } catch (err) {
+    clearInterval(waitTimer); waitTimer = null;
     const why = en(err.message) + (lastPhase ? ' (while: ' + lastPhase + ')' : '');
     say('m4', why + ' Checking what the FM-1 is doing now…', 'bad');
     lastPhase = '';
